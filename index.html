@@ -200,7 +200,7 @@ function vHome(){
  '<div class="card"><h3 style="margin:0 0 6px">Charger un itinéraire</h3><div class="mute" style="margin-bottom:10px">Exporte l\'itinéraire de la route en CSV, puis choisis le fichier ici. Tout reste sur ce téléphone et fonctionne sans réseau.</div>'+
  '<label class="drop"><input type="file" accept=".csv,text/csv" id="file" style="display:none"><b>📄 Choisir le fichier CSV</b><div class="mute">Itinerary_….csv</div></label>'+
  '<button class="btn b-dark" style="margin-top:10px" onclick="go(\'create\')">✍️ Créer ma route avec des adresses</button>'+(SAMPLE?'<button class="btn b-ghost" style="margin-top:8px" onclick="startFrom(SAMPLE)">Ouvrir l\'exemple : route Bloomingdale 12/03</button>':'')+'</div>'+
- '<div class="card mute"><b>Créer ma route</b> : tape, colle, dicte ou photographie une liste d\'adresses, l\'app les place sur la carte et calcule l\'ordre (internet nécessaire à ce moment-là).<br><br>Étapes : <b>1.</b> Chargement (scanner chaque package dans le van) → <b>2.</b> Livraison arrêt par arrêt (scan à la porte, lieu, photo) → <b>3.</b> Retours à la station → <b>4.</b> Rapport pour le dispatch.<br><br><b>Envoyer à un driver</b> : une fois la route chargée ou créée, appuie sur « 💬 Message pour le driver », puis colle le message dans WhatsApp. Le driver touche le lien et Google Maps enchaîne les arrêts dans l\'ordre (il lui faut l\'app Google Maps).<div style="margin-top:10px;font-size:11px;opacity:.7">Tournée v3.4</div></div>';
+ '<div class="card mute"><b>Créer ma route</b> : tape, colle, dicte ou photographie une liste d\'adresses, l\'app les place sur la carte et calcule l\'ordre (internet nécessaire à ce moment-là).<br><br>Étapes : <b>1.</b> Chargement (scanner chaque package dans le van) → <b>2.</b> Livraison arrêt par arrêt (scan à la porte, lieu, photo) → <b>3.</b> Retours à la station → <b>4.</b> Rapport pour le dispatch.<br><br><b>Envoyer à un driver</b> : une fois la route chargée ou créée, appuie sur « 💬 Message pour le driver », puis colle le message dans WhatsApp. Le driver touche le lien et Google Maps enchaîne les arrêts dans l\'ordre (il lui faut l\'app Google Maps).<div style="margin-top:10px;font-size:11px;opacity:.7">Tournée v3.5</div></div>';
  $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>startFrom(r.result);r.readAsText(f)}}
 function startFrom(text){
  try{const N=buildRoute(text);
@@ -356,8 +356,9 @@ function closeScan(){scanMode='';$('scan').classList.remove('open');try{reader&&
 
 /* ---------- CRÉER MA ROUTE à partir d'adresses ---------- */
 const CKEY='tournee_create_v1';
-let C=(()=>{try{return JSON.parse(localStorage.getItem(CKEY))||null}catch(e){return null}})()||{name:'',start:'670 Belleville Turnpike, Kearny, NJ 07032',city:'Bayonne, NJ',ret:true,text:'',stops:null,startPt:null};
+let C=(()=>{try{return JSON.parse(localStorage.getItem(CKEY))||null}catch(e){return null}})()||{name:'',start:'670 Belleville Turnpike, Kearny, NJ 07032',city:'',ret:true,text:'',stops:null,startPt:null};
 let cBusy='',geoCache={};
+if(C&&C.city==='Bayonne, NJ')C.city='';
 function cSave(){try{localStorage.setItem(CKEY,JSON.stringify(C))}catch(e){}}
 function cleanAddr(a){let s=' '+String(a).replace(/\s+/g,' ').trim()+' ';
  s=s.replace(/TBA\d{9,15}/ig,' ');
@@ -379,7 +380,9 @@ function jsonp(url,ms){return new Promise((ok,ko)=>{const cb='__g'+Math.random()
 async function geoCensus(a){const d=await jsonp('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=jsonp&address='+encodeURIComponent(a));
  const m=d&&d.result&&d.result.addressMatches;return m&&m.length?{lat:m[0].coordinates.y,lng:m[0].coordinates.x,match:m[0].matchedAddress,q:'ok'}:null}
 async function geoPhoton(a,b){const r=await fetch('https://photon.komoot.io/api/?limit=1&q='+encodeURIComponent(a)+(b?'&lat='+b.lat+'&lon='+b.lng:''));const d=await r.json();const f=d.features&&d.features[0];if(!f)return null;const p=f.properties||{};
- if(!p.street&&!p.name)return null;return{lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],match:[p.housenumber,p.street||p.name,p.city].filter(Boolean).join(' '),q:p.housenumber?'ok':'approx'}}
+ if(!p.street&&!p.name)return null;
+ const w=(String(a).split(',')[0].match(/[A-Za-z]{3,}/g)||[]).find(x=>!/^(st|street|ave|avenue|blvd|rd|road|pkwy|parkway|ter|terrace|place|drive|lane|court|north|south|east|west|apt|unit)$/i.test(x));
+ if(w&&!new RegExp(w,'i').test((p.street||'')+' '+(p.name||'')))return null;return{lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],match:[p.housenumber,p.street||p.name,p.city].filter(Boolean).join(' '),q:p.housenumber?'ok':'approx'}}
 async function geocode(a,bias){const k=a.toLowerCase();if(geoCache[k])return geoCache[k];let g=null;
  for(let i=0;i<2&&!g;i++){try{g=await geoCensus(a)}catch(e){}}
  if(!g){try{g=await geoPhoton(a,bias)}catch(e){}}
@@ -507,17 +510,39 @@ function cStart(){const bad=C.stops.filter(s=>s.lat==null||s.q==='far').length;c
 let tessP=null;function loadTess(){return tessP||(tessP=new Promise((ok,ko)=>{if(window.Tesseract)return ok();const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';s.onload=()=>ok();s.onerror=()=>{tessP=null;ko(new Error('Impossible de charger le lecteur (internet ?)'))};document.head.appendChild(s)}))}
 function ocrToLines(text){
  const SUF='st|street|ave|avenue|blvd|boulevard|rd|road|ct|court|ter|terrace|pl|place|dr|drive|ln|lane|way|pkwy|parkway|hwy|tpke|turnpike|broadway|plaza|sq|square|cir|circle';
- const street=new RegExp('(\\d{1,6}(-\\d{1,6})?\\s+.*?\\b('+SUF+')\\b\\.?.*)$','i'),lettAve=/(\d{1,6}\s+(avenue|ave)\s+[A-Z]\b.*)$/i;
+ const UNIT='(\\s+(apt|apartment|unit|suite|ste|rm|room|fl|floor|#)\\.?\\s*#?\\s*[\\w-]{1,6})?';
+ const street=new RegExp('(\\d{1,6}(-\\d{1,6})?\\s+[A-Za-z0-9 .\'-]*?\\b('+SUF+')\\b\\.?'+UNIT+')','i'),lettAve=new RegExp('(\\d{1,6}\\s+(avenue|ave)\\s+[A-Z]\\b'+UNIT+')','i');
  const cityRe=/^([A-Za-z .'-]{3,30}),?\s*(\S{1,12})?\s+(\d{5})(-\d{4})?\s*$/;
+ const zipRe=/\b(0[78]\d{3}|1[0-4]\d{3})(-\d{4})?\b/,stRe=/\b(NY|NJ|N\.Y\.|N\.J\.)\b/i,cityStRe=/\b([A-Z][A-Za-z .'-]{2,24}?)\s+(NY|NJ)\b/i;
  const L=String(text).split(/\n+/).map(x=>x.replace(/[|_~`]+/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean),out=[];
- for(let x of L){x=x.replace(/^\s*(stop|arr[eê]t|#|no\.?)\s*\d+\s*[:.)-]?\s*/i,'').replace(/^\d{1,3}[.)]\s+/,'');
+ const isStreet=x=>lettAve.test(x)||street.test(x);
+ for(let i=0;i<L.length;i++){let x=L[i].replace(/^\s*(stop|arr[eê]t|#|no\.?)\s*\d+\s*[:.)-]?\s*/i,'').replace(/^\d{1,3}[.)]\s+/,'');
   const c=x.match(cityRe);
   if(c&&out.length&&!/\b\d{5}\b/.test(out[out.length-1])){const st=c[2]&&/^[A-Za-z]{2}$/.test(c[2])?c[2].toUpperCase()+' ':(c[2]&&/^new\b/i.test(c[2])?'':'');out[out.length-1]+=', '+c[1].trim()+', '+st+c[3];continue}
   if(/^(apt|unit|suite|#|fl|floor)\b/i.test(x)&&out.length){out[out.length-1]+=' '+x;continue}
-  const m=x.match(lettAve)||x.match(street);if(m){out.push(m[1].trim());continue}
- }
+  const m=x.match(lettAve)||x.match(street);if(!m)continue;
+  let addr=m[1].trim();const rest=x.slice(x.indexOf(m[1])+m[1].length);
+  if(zipRe.test(rest)||stRe.test(rest)){const r2=rest.replace(/^[^,A-Za-z]*/,'').trim();addr+=', '+r2.replace(/^,\s*/,'')}
+  /* Étiquette Amazon : ville / État / code postal sont sur les lignes suivantes, souvent avec du bruit */
+  if(!zipRe.test(addr)&&!stRe.test(addr)){let city='',st='',zip='',tba='';
+   for(let k=i+1;k<Math.min(L.length,i+5);k++){const y=L[k];if(isStreet(y))break;
+    if(!zip){const z=y.match(zipRe);if(z)zip=z[1]}
+    if(!st){const cs=y.match(cityStRe);if(cs){st=cs[2].toUpperCase();if(!/^TBA/i.test(cs[1]))city=cs[1].replace(/^\W+/,'').trim()}else{const s2=y.match(stRe);if(s2)st=s2[1].replace(/\./g,'').toUpperCase()}}
+    if(!tba){const t=y.match(/TBA\s?(\d{6,12})/i);if(t){let d=t[1];if(d.length<12&&L[k+1]){const n=(L[k+1].match(/^\D{0,2}(\d{3,6})\b/)||[])[1];if(n&&(d+n).length===12)d+=n}if(d.length===12)tba='TBA'+d}}}
+   if(zip&&!st)st=/^0/.test(zip)?'NJ':'NY';
+   if(city)city=fixCity(city);if(zip)city='';
+   if(zip||st)addr+=', '+[city,(st+' '+zip).trim()].filter(Boolean).join(', ');
+   if(tba)addr+=' '+tba}
+  out.push(addr)}
  return out}
+const CITIES=['Brooklyn','Bronx','Queens','Staten Island','New York','Jersey City','Bayonne','Newark','Kearny','Harrison','Hoboken','Union City','West New York','North Bergen','Secaucus','Elizabeth','Paterson','Clifton','Passaic','Irvington','East Orange','Orange','Belleville','Nutley','Bloomfield','Montclair','Lyndhurst','Rutherford','Hackensack','Bloomingdale','Wayne','Linden','Hillside','Union','Weehawken','Fort Lee','Edgewater','Long Island City','Astoria','Flushing','Jamaica'];
+function lev(a,b){const m=a.length,n=b.length,d=Array.from({length:m+1},(_,i)=>[i]);for(let j=1;j<=n;j++)d[0][j]=j;for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]}
+function fixCity(c){const u=c.toUpperCase().replace(/[^A-Z ]/g,'').trim();let best='',bd=9;for(const k of CITIES){const v=lev(u,k.toUpperCase());if(v<bd){bd=v;best=k}}return bd<=(u.length>=6?2:1)?best:''}
 let ocrBusy=false;
+/* agrandit la photo avant lecture : les petites lignes (ville, code postal) des étiquettes sont mieux lues */
+async function prepOCR(f){try{const u=URL.createObjectURL(f);const im=new Image();im.src=u;await im.decode();URL.revokeObjectURL(u);
+ const w=im.naturalWidth,hh=im.naturalHeight,sc=Math.min(1.6,2400/Math.max(w,hh));if(sc<=1.05)return f;
+ const cv=document.createElement('canvas');cv.width=Math.round(w*sc);cv.height=Math.round(hh*sc);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);return cv}catch(e){return f}}
 const withTimeout=(pr,ms,msg)=>Promise.race([pr,new Promise((_,ko)=>setTimeout(()=>ko(new Error(msg)),ms))]);
 async function ocrPhoto(inp){const files=[...inp.files];inp.value='';if(!files.length||ocrBusy)return;C.text=$('ctext').value;const m=$('ocrmsg');
  const fail=t=>{ocrBusy=false;const e=$('ocrmsg');if(e)e.innerHTML='<b style="color:var(--bad)">'+t+'</b><br>Tape les adresses, colle une liste, ou dicte-les avec le 🎤 du clavier.'};
@@ -527,7 +552,7 @@ async function ocrPhoto(inp){const files=[...inp.files];inp.value='';if(!files.l
   await withTimeout(loadTess(),25000,'Le lecteur de photo ne se charge pas ici. Ouvre l\'app depuis son lien internet (pas depuis un aperçu de fichier).');
   for(let k=0;k<files.length;k++){const tag=files.length>1?' (photo '+(k+1)+'/'+files.length+')':'';
    if($('ocrmsg'))$('ocrmsg').innerHTML='<span class="spin"></span>Lecture de la photo'+tag+'…';
-   const r=await withTimeout(Tesseract.recognize(files[k],'eng',{logger:x=>{if(x.status==='recognizing text'&&$('ocrmsg'))$('ocrmsg').innerHTML='<span class="spin"></span>Lecture'+tag+'… '+Math.round(x.progress*100)+'%'}}),90000,'La lecture prend trop de temps sur ce téléphone.');
+   const src=await prepOCR(files[k]);const r=await withTimeout(Tesseract.recognize(src,'eng',{logger:x=>{if(x.status==='recognizing text'&&$('ocrmsg'))$('ocrmsg').innerHTML='<span class="spin"></span>Lecture'+tag+'… '+Math.round(x.progress*100)+'%'}}),90000,'La lecture prend trop de temps sur ce téléphone.');
    const lines=ocrToLines(r.data.text);if(!lines.length){bad++;continue}
    C.text=(C.text.trim()?C.text.trim()+'\n':'')+lines.join('\n');added+=lines.length;cSave();if($('ctext'))$('ctext').value=C.text}
   ocrBusy=false;vCreate();
